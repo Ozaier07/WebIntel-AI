@@ -119,15 +119,23 @@ function analyse(texts){const t=texts.join(' ').slice(0,20000),words=(t.toLowerC
  let cat='Unknown',best=0;for(const k in CATS){const s=CATS[k].split(' ').reduce((a,w)=>a+(f[w]||0),0);if(s>best){best=s;cat=k}}
  return{summary,keywords:kw,category:cat}}
 
-async function runJob(){const t0=performance.now(),fields=[...document.querySelectorAll('#proj input[type=checkbox]:checked')].map(c=>c.value);
+ async function runJob(){const t0=performance.now(),fields=[...document.querySelectorAll('#proj input[type=checkbox]:checked')].map(c=>c.value);
  if($('css').value.trim())fields.push('css:'+$('css').value.trim());
  const job={id:(jobs[0]?.id||0)+1,name:$('name').value||'Untitled',mode:$('mode').value,fields,at:new Date().toLocaleString()};
  $('msg').textContent='Running...';
  try{const{html,base}=await getHtml();job.records=extract(html,base,fields);
-  const main=job.records.filter(r=>['paragraphs','headings'].includes(r.field)).map(r=>r.value);
-  job.analysis=analyse(main.length?main:job.records.map(r=>r.value));job.status='done'}
+  const main=job.records.filter(r=>['paragraphs','headings','title'].includes(r.field)).map(r=>r.value);
+  const pool=main.length?main:job.records.map(r=>r.value);
+  job.analysis=analyse(pool);
+  if(pool.length){
+    $('msg').textContent='Analyzing with AI...';
+    try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:pool.join('\n')})});
+      if(r.ok){const ai=await r.json();if(ai.summary)job.analysis.summary=ai.summary;if(ai.category)job.analysis.category=ai.category}}
+    catch(e){}}
+  job.status='done'}
  catch(e){job.status='failed';job.error=e.message;job.records=[]}
  job.secs=(performance.now()-t0)/1000;jobs.unshift(job);save();$('msg').textContent='';view(job.id)}
+
 
 function view(id){const j=jobs.find(x=>x.id===id);show('res');const a=j.analysis;
  $('rbody').innerHTML=`<h3>Job #${j.id} - ${esc(j.name)} - <span class="${j.status==='done'?'ok':'bad'}">${j.status}</span> - ${j.records.length} records - ${j.secs.toFixed(2)}s</h3>`+(j.error?`<p class="bad">${esc(j.error)}</p>`:'')+
